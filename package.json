@@ -1,23 +1,61 @@
 {
-  "name": "audioedit",
-  "private": true,
-  "version": "0.0.1",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@breezystack/lamejs": "^1.2.7",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
-  },
-  "devDependencies": {
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.6.3",
-    "vite": "^5.4.11"
-  }
+    "name": "editthisaudio",
+    "version": "0.1.0",
+    "description": "please, just edit this audio — a tiny in-browser audio editor (cut, fade, paste, save). Runs locally over npx.",
+    "type": "module",
+    "main": "editthisaudio.mjs",
+    "bin": {
+        "editthisaudio": "./editthisaudio.mjs"
+    },
+    "files": [
+        "dist",
+        "lib",
+        "editthisaudio.mjs",
+        "README.md"
+    ],
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc -b && vite build",
+        "preview": "vite preview",
+        "lint": "eslint .",
+        "start": "node editthisaudio.mjs",
+        "prepublishOnly": "npm run build"
+    },
+    "keywords": [
+        "audio",
+        "editor",
+        "mp3",
+        "wav",
+        "trim",
+        "fade",
+        "cut",
+        "browser",
+        "npx"
+    ],
+    "author": "umpordez",
+    "license": "MIT",
+    "dependencies": {
+        "chalk": "^5.6.2",
+        "express": "^5.2.1",
+        "figlet": "^1.11.0",
+        "open": "^11.0.0"
+    },
+    "devDependencies": {
+        "@breezystack/lamejs": "^1.2.7",
+        "@eslint/js": "^9.39.4",
+        "@types/node": "^25.6.0",
+        "@types/react": "^18.3.12",
+        "@types/react-dom": "^18.3.1",
+        "@vitejs/plugin-react": "^4.3.4",
+        "eslint": "^9.39.4",
+        "eslint-plugin-react-hooks": "^7.1.1",
+        "eslint-plugin-react-refresh": "^0.5.2",
+        "globals": "^17.6.0",
+        "mpg123-decoder": "^1.0.3",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "typescript": "^5.6.3",
+        "typescript-eslint": "^8.59.1",
+        "vite": "^5.4.11"
+    }
 }

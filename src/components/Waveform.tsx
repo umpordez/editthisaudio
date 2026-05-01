@@ -9,10 +9,15 @@ type Props = {
   onPlayheadChange: (t: number) => void
   zoom: number // pixels per second
   onZoomChange: (z: number) => void
+  // Called when user finishes dragging the selection to a new spot.
+  // offsetSec is positive (rightward) or negative (leftward).
+  onSelectionMove?: (offsetSec: number) => void
 }
 
 const RULER_HEIGHT = 28
-const MIN_ZOOM = 4
+// Min zoom is intentionally tiny so a multi-hour file can fit on one screen.
+// 0.01 px/s = ~3.6 px per minute; a 10-hour clip fits in ~360 px.
+const MIN_ZOOM = 0.01
 const MAX_ZOOM = 200000
 
 export function Waveform({
@@ -23,12 +28,22 @@ export function Waveform({
   onPlayheadChange,
   zoom,
   onZoomChange,
+  onSelectionMove,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ w: 800, h: 320 })
   const [scrollX, setScrollX] = useState(0)
-  const [drag, setDrag] = useState<null | { startX: number; startSec: number }>(null)
+  const [drag, setDrag] = useState<null | { startX: number; startSec: number }>(
+      null,
+  )
+  // When the user grabs an existing selection and drags it, this holds the
+  // running offset (in seconds). On mouse-up we call onSelectionMove and let
+  // the parent perform the actual cut+paste.
+  const [moveDrag, setMoveDrag] = useState<null | {
+      startSec: number
+      offset: number
+  }>(null)
 
   const duration = buffer?.duration ?? 0
   const totalWidth = Math.max(size.w, Math.ceil(duration * zoom))
@@ -82,29 +97,56 @@ export function Waveform({
     if (selection && buffer) {
       const x0 = selection[0] * zoom - scrollX
       const x1 = selection[1] * zoom - scrollX
-      ctx.fillStyle = 'rgba(255, 138, 76, 0.18)'
+      // While move-dragging, render the original spot as a faded ghost and
+      // draw the destination at the new offset with full color.
+      const isMoving = !!moveDrag && moveDrag.offset !== 0
+      ctx.fillStyle = isMoving
+        ? 'rgba(255, 0, 193, 0.07)'
+        : 'rgba(255, 0, 193, 0.18)'
       ctx.fillRect(Math.min(x0, x1), wfTop, Math.abs(x1 - x0), wfHeight)
-      ctx.strokeStyle = 'rgba(255, 138, 76, 0.9)'
+      ctx.strokeStyle = isMoving
+        ? 'rgba(255, 0, 193, 0.4)'
+        : 'rgba(255, 0, 193, 0.9)'
       ctx.lineWidth = 1
+      if (isMoving) ctx.setLineDash([4, 3])
       ctx.beginPath()
       ctx.moveTo(x0 + 0.5, wfTop)
       ctx.lineTo(x0 + 0.5, size.h)
       ctx.moveTo(x1 + 0.5, wfTop)
       ctx.lineTo(x1 + 0.5, size.h)
       ctx.stroke()
+      ctx.setLineDash([])
+
+      if (isMoving) {
+        const dx = moveDrag!.offset * zoom
+        ctx.fillStyle = 'rgba(120, 220, 140, 0.18)'
+        ctx.fillRect(
+          Math.min(x0, x1) + dx,
+          wfTop,
+          Math.abs(x1 - x0),
+          wfHeight,
+        )
+        ctx.strokeStyle = 'rgba(120, 220, 140, 0.95)'
+        ctx.beginPath()
+        ctx.moveTo(x0 + dx + 0.5, wfTop)
+        ctx.lineTo(x0 + dx + 0.5, size.h)
+        ctx.moveTo(x1 + dx + 0.5, wfTop)
+        ctx.lineTo(x1 + dx + 0.5, size.h)
+        ctx.stroke()
+      }
     }
 
     // playhead
     const phx = playhead * zoom - scrollX
     if (phx >= 0 && phx <= size.w) {
-      ctx.strokeStyle = '#ffe066'
+      ctx.strokeStyle = '#00FFF9'
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.moveTo(phx + 0.5, 0)
       ctx.lineTo(phx + 0.5, size.h)
       ctx.stroke()
       // playhead head
-      ctx.fillStyle = '#ffe066'
+      ctx.fillStyle = '#00FFF9'
       ctx.beginPath()
       ctx.moveTo(phx, 0)
       ctx.lineTo(phx + 6, 0)
@@ -113,7 +155,7 @@ export function Waveform({
       ctx.closePath()
       ctx.fill()
     }
-  }, [size, peaks, buffer, scrollX, zoom, selection, playhead, duration])
+  }, [size, peaks, buffer, scrollX, zoom, selection, playhead, duration, moveDrag])
 
   // Mouse interaction
   function clientToSec(e: React.MouseEvent) {
@@ -122,35 +164,81 @@ export function Waveform({
     return Math.max(0, Math.min(duration, x / zoom))
   }
 
+  function isInsideSelection(sec: number): boolean {
+      if (!selection) return false
+      // Don't treat single-pixel-wide hits as "inside" — without this the
+      // edges of the selection get hijacked by move-drag instead of resize.
+      const margin = 4 / zoom
+      return sec > selection[0] + margin && sec < selection[1] - margin
+  }
+
   function onMouseDown(e: React.MouseEvent) {
-    if (!buffer) return
-    const sec = clientToSec(e)
-    if (e.shiftKey && selection) {
-      // extend selection from nearest edge
-      const [a, b] = selection
-      const distA = Math.abs(sec - a)
-      const distB = Math.abs(sec - b)
-      if (distA < distB) onSelectionChange([sec, b])
-      else onSelectionChange([a, sec])
+      if (!buffer) return
+      const sec = clientToSec(e)
+
+      // Grab-and-drag the selection if the click lands inside its body.
+      if (selection && !e.shiftKey && isInsideSelection(sec)) {
+          setMoveDrag({ startSec: sec, offset: 0 })
+          return
+      }
+
+      if (e.shiftKey && selection) {
+          // extend selection from nearest edge
+          const [a, b] = selection
+          const distA = Math.abs(sec - a)
+          const distB = Math.abs(sec - b)
+          if (distA < distB) onSelectionChange([sec, b])
+          else onSelectionChange([a, sec])
+          setDrag({ startX: e.clientX, startSec: sec })
+          return
+      }
       setDrag({ startX: e.clientX, startSec: sec })
-      return
-    }
-    setDrag({ startX: e.clientX, startSec: sec })
-    onSelectionChange(null)
-    onPlayheadChange(sec)
+      onSelectionChange(null)
+      onPlayheadChange(sec)
   }
 
   function onMouseMove(e: React.MouseEvent) {
-    if (!drag || !buffer) return
-    const sec = clientToSec(e)
-    if (Math.abs(e.clientX - drag.startX) < 3) return
-    const a = Math.min(drag.startSec, sec)
-    const b = Math.max(drag.startSec, sec)
-    onSelectionChange([a, b])
+      if (!buffer) return
+
+      if (moveDrag) {
+          const sec = clientToSec(e)
+          let offset = sec - moveDrag.startSec
+          // Clamp so the moved selection stays in [0, duration].
+          if (selection) {
+              const minOff = -selection[0]
+              const maxOff = duration - selection[1]
+              offset = Math.max(minOff, Math.min(maxOff, offset))
+          }
+          setMoveDrag({ ...moveDrag, offset })
+          return
+      }
+
+      if (!drag) {
+          // Just hovering — update cursor based on whether we're over a
+          // selection body.
+          const canvas = canvasRef.current
+          if (canvas) {
+              const sec = clientToSec(e)
+              canvas.style.cursor = isInsideSelection(sec) ? 'grab' : 'text'
+          }
+          return
+      }
+
+      const sec = clientToSec(e)
+      if (Math.abs(e.clientX - drag.startX) < 3) return
+      const a = Math.min(drag.startSec, sec)
+      const b = Math.max(drag.startSec, sec)
+      onSelectionChange([a, b])
   }
 
   function onMouseUp() {
-    setDrag(null)
+      if (moveDrag) {
+          if (Math.abs(moveDrag.offset) > 0.001 && onSelectionMove) {
+              onSelectionMove(moveDrag.offset)
+          }
+          setMoveDrag(null)
+      }
+      setDrag(null)
   }
 
   // Native wheel listener with passive:false so preventDefault() actually
@@ -182,18 +270,22 @@ export function Waveform({
     return () => canvas.removeEventListener('wheel', handler)
   }, [buffer, zoom, scrollX, size.w, totalWidth, duration, onZoomChange])
 
-  // Keep playhead in view
+  // Keep playhead in view. setScrollX from inside the effect is intentional
+  // — it's a viewport adjustment driven by playhead movement during playback.
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
   useEffect(() => {
     if (!buffer) return
     const phx = playhead * zoom - scrollX
     if (phx > size.w - 40) setScrollX(playhead * zoom - size.w * 0.7)
     else if (phx < 0) setScrollX(Math.max(0, playhead * zoom - size.w * 0.1))
   }, [playhead, zoom])
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   return (
     <div className="waveform-wrap" ref={wrapRef}>
       <canvas
         ref={canvasRef}
+        style={{ cursor: moveDrag ? 'grabbing' : 'text' }}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
         onMouseUp={onMouseUp}
@@ -246,7 +338,8 @@ function drawRuler(
   const target = 80
   const candidates = [
     0.00002, 0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025,
-    0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300,
+    0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 900, 1800, 3600,
+    7200, 10800, 21600,
   ]
   let interval = candidates[candidates.length - 1]
   for (const c of candidates) {
@@ -336,7 +429,7 @@ function drawWaveform(
       const i0 = Math.max(0, Math.floor(startSec * sr) - 1)
       const i1 = Math.min(data.length - 1, Math.ceil(endSec * sr) + 1)
 
-      ctx.strokeStyle = '#7cc5ff'
+      ctx.strokeStyle = '#5fff7a'
       ctx.lineWidth = 1.2
       ctx.beginPath()
       let started = false
@@ -354,7 +447,7 @@ function drawWaveform(
 
       // dots at samples when each sample takes more than ~6px
       if (zoom / sr > 6) {
-        ctx.fillStyle = '#a4d8ff'
+        ctx.fillStyle = '#9bff8a'
         for (let i = i0; i <= i1; i++) {
           const x = (i / sr) * zoom - scrollX
           const y = yMid - data[i] * amp
@@ -366,10 +459,10 @@ function drawWaveform(
       continue
     }
 
-    // Peak mode (default).
-    ctx.fillStyle = '#3aa0ff'
-    ctx.beginPath()
-    let started = false
+    // Peak mode (default). Draw each pixel column as a 1px-wide rect from
+    // peak-max to peak-min — fast, accurate, and doesn't suffer from the
+    // path self-intersection artifact that zig-zag fills create.
+    ctx.fillStyle = '#02e027'
     for (let x = 0; x < width; x++) {
       const sec = (x + scrollX) / zoom
       if (sec < 0 || sec > totalSec) continue
@@ -384,20 +477,16 @@ function drawWaveform(
       }
       const yHi = yMid - hi * amp
       const yLo = yMid - lo * amp
-      if (!started) {
-        ctx.moveTo(x, yHi)
-        started = true
-      } else {
-        ctx.lineTo(x, yHi)
-      }
-      ctx.lineTo(x, yLo)
+      // Always at least 1px tall so silent passages still show as a thin line.
+      ctx.fillRect(x, yHi, 1, Math.max(1, yLo - yHi))
     }
-    ctx.fill()
 
-    ctx.strokeStyle = '#7cc5ff'
+    // Brighter top/bottom edge highlights — drawn as separate strokes so
+    // they don't cross through the body.
+    ctx.strokeStyle = '#5fff7a'
     ctx.lineWidth = 1
     ctx.beginPath()
-    let s2 = false
+    let started = false
     for (let x = 0; x < width; x++) {
       const sec = (x + scrollX) / zoom
       if (sec < 0 || sec > totalSec) continue
@@ -407,11 +496,11 @@ function drawWaveform(
       let hi = peaks[c].max[b0]
       for (let b = b0 + 1; b <= b1; b++) if (peaks[c].max[b] > hi) hi = peaks[c].max[b]
       const yHi = yMid - hi * amp
-      if (!s2) {
-        ctx.moveTo(x, yHi)
-        s2 = true
+      if (!started) {
+        ctx.moveTo(x + 0.5, yHi)
+        started = true
       } else {
-        ctx.lineTo(x, yHi)
+        ctx.lineTo(x + 0.5, yHi)
       }
     }
     ctx.stroke()

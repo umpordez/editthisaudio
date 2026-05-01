@@ -7,10 +7,203 @@ export function getCtx(): AudioContext {
   return _ctx
 }
 
-export async function decodeFile(file: File): Promise<AudioBuffer> {
-  const arrayBuffer = await file.arrayBuffer()
-  const ctx = getCtx()
-  return await ctx.decodeAudioData(arrayBuffer.slice(0))
+export type DecodeOptions = {
+    // Force a specific sample rate. The decoder resamples on the way in,
+    // which is how we cut memory for very long files (5-hour audiobook at
+    // 16 kHz mono fits in ~1 GB instead of ~6 GB at 48 kHz stereo).
+    sampleRate?: number
+    // Average channels down to 1.
+    mono?: boolean
+}
+
+// Decode an audio file. Picks the right backend per format:
+//   - MP3: streaming via mpg123 (real progress, chunked, lower peak memory)
+//   - everything else (m4a/mp4/aac/ogg/opus/flac/wav/webm): universal worker
+//     using OfflineAudioContext.decodeAudioData (the browser's native
+//     decoder). Progress is reported as 'reading' / 'decoding' stages.
+// Both workers do mono-mix and resampling on the way in, which is what
+// keeps memory in check on long files.
+export async function decodeFile(
+    file: File,
+    opts: DecodeOptions = {},
+    onProgress?: (p: { stage: string; value?: number }) => void,
+): Promise<AudioBuffer> {
+    const sampleRate = opts.sampleRate ?? getCtx().sampleRate
+    const mono = !!opts.mono
+    const isMp3 = isMp3File(file)
+
+    onProgress?.({ stage: 'reading' })
+    const arrayBuffer = await file.arrayBuffer()
+
+    onProgress?.({ stage: 'decoding', value: 0 })
+    try {
+        if (isMp3) {
+            return await decodeMp3Streaming(
+                arrayBuffer,
+                sampleRate,
+                mono,
+                onProgress,
+            )
+        }
+        return await decodeUniversalInWorker(arrayBuffer, sampleRate, mono)
+    } catch (err) {
+        if ((err as Error)?.message === 'WORKER_UNAVAILABLE') {
+            return await decodeOnMain(file, opts)
+        }
+        throw err
+    }
+}
+
+function isMp3File(file: File): boolean {
+    const ext = file.name.split('.').pop()?.toLowerCase()
+    return ext === 'mp3' || file.type === 'audio/mpeg' ||
+        file.type === 'audio/mp3'
+}
+
+async function decodeMp3Streaming(
+    arrayBuffer: ArrayBuffer,
+    sampleRate: number,
+    mono: boolean,
+    onProgress?: (p: { stage: string; value?: number }) => void,
+): Promise<AudioBuffer> {
+    let worker: Worker
+    try {
+        worker = new Worker(
+            new URL('../workers/streamMp3Worker.ts', import.meta.url),
+            { type: 'module' },
+        )
+    } catch {
+        throw new Error('WORKER_UNAVAILABLE')
+    }
+    return new Promise<AudioBuffer>((resolve, reject) => {
+        worker.onmessage = (e: MessageEvent) => {
+            const m = e.data
+            if (m?.type === 'progress') {
+                onProgress?.({ stage: 'decoding', value: m.value })
+                return
+            }
+            if (m?.type === 'done') {
+                worker.terminate()
+                const ctx = getCtx()
+                const out = ctx.createBuffer(
+                    m.numChannels,
+                    m.length,
+                    m.sampleRate,
+                )
+                // Copy chunks one at a time and drop refs as we go so the
+                // GC can reclaim chunk memory while we're still copying —
+                // critical when the total decoded size is multi-GB.
+                for (let c = 0; c < m.numChannels; c++) {
+                    const dst = out.getChannelData(c)
+                    let pos = 0
+                    const list: Float32Array[] = m.chunks[c]
+                    while (list.length > 0) {
+                        const chunk = list.shift()!
+                        dst.set(chunk, pos)
+                        pos += chunk.length
+                    }
+                }
+                resolve(out)
+                return
+            }
+            if (m?.type === 'error') {
+                worker.terminate()
+                reject(new Error(m.error))
+            }
+        }
+        worker.onerror = (ev) => {
+            worker.terminate()
+            reject(new Error(ev.message || 'Worker error'))
+        }
+        worker.postMessage(
+            { arrayBuffer, sampleRate, mono },
+            [arrayBuffer],
+        )
+    })
+}
+
+async function decodeUniversalInWorker(
+    arrayBuffer: ArrayBuffer,
+    sampleRate: number,
+    mono: boolean,
+): Promise<AudioBuffer> {
+    let worker: Worker
+    try {
+        worker = new Worker(
+            new URL('../workers/decodeWorker.ts', import.meta.url),
+            { type: 'module' },
+        )
+    } catch {
+        throw new Error('WORKER_UNAVAILABLE')
+    }
+    return new Promise<AudioBuffer>((resolve, reject) => {
+        worker.onmessage = (e: MessageEvent) => {
+            worker.terminate()
+            const data = e.data
+            if (!data?.ok) {
+                reject(new Error(data?.error || 'Decode failed'))
+                return
+            }
+            const ctx = getCtx()
+            const out = ctx.createBuffer(
+                data.numChannels,
+                data.length,
+                data.sampleRate,
+            )
+            for (let c = 0; c < data.numChannels; c++) {
+                out.getChannelData(c).set(data.channels[c])
+            }
+            resolve(out)
+        }
+        worker.onerror = (ev) => {
+            worker.terminate()
+            reject(new Error(ev.message || 'Worker error'))
+        }
+        worker.postMessage({ arrayBuffer, sampleRate, mono }, [arrayBuffer])
+    })
+}
+
+async function decodeOnMain(
+    file: File,
+    opts: DecodeOptions,
+): Promise<AudioBuffer> {
+    const arrayBuffer = await file.arrayBuffer()
+    let ctx: AudioContext
+    let temp = false
+    if (opts.sampleRate && opts.sampleRate > 0) {
+        ctx = new AudioContext({ sampleRate: opts.sampleRate })
+        temp = true
+    } else {
+        ctx = getCtx()
+    }
+    try {
+        let decoded = await ctx.decodeAudioData(arrayBuffer)
+        if (opts.mono && decoded.numberOfChannels > 1) {
+            decoded = mixToMono(decoded)
+        }
+        return decoded
+    } finally {
+        if (temp) ctx.suspend().catch(() => {})
+    }
+}
+
+export function mixToMono(buf: AudioBuffer): AudioBuffer {
+    if (buf.numberOfChannels <= 1) return buf
+    const sr = buf.sampleRate
+    const len = buf.length
+    const out = getCtx().createBuffer(1, len, sr)
+    const dst = out.getChannelData(0)
+    const channels: Float32Array[] = []
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+        channels.push(buf.getChannelData(c))
+    }
+    const inv = 1 / channels.length
+    for (let i = 0; i < len; i++) {
+        let sum = 0
+        for (let c = 0; c < channels.length; c++) sum += channels[c][i]
+        dst[i] = sum * inv
+    }
+    return out
 }
 
 function makeBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
@@ -157,7 +350,7 @@ export function bufferToWavBlob(buf: AudioBuffer): Blob {
   let offset = 44
   for (let i = 0; i < len; i++) {
     for (let c = 0; c < numCh; c++) {
-      let s = Math.max(-1, Math.min(1, channels[c][i]))
+      const s = Math.max(-1, Math.min(1, channels[c][i]))
       view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true)
       offset += 2
     }
@@ -195,11 +388,21 @@ export function computePeaks(buf: AudioBuffer, buckets: number): Peaks {
 }
 
 export function formatTime(s: number): string {
-  if (!isFinite(s)) return '0:00.000'
-  const m = Math.floor(s / 60)
-  const sec = Math.floor(s % 60)
-  const ms = Math.floor((s - Math.floor(s)) * 1000)
-  return `${m}:${sec.toString().padStart(2, '0')}.${ms.toString().padStart(3, '0')}`
+    if (!isFinite(s)) return '0:00.000'
+    const sign = s < 0 ? '-' : ''
+    const a = Math.abs(s)
+    const h = Math.floor(a / 3600)
+    const m = Math.floor((a % 3600) / 60)
+    const sec = Math.floor(a % 60)
+    if (h > 0) {
+        const mm = m.toString().padStart(2, '0')
+        const ss = sec.toString().padStart(2, '0')
+        return `${sign}${h}:${mm}:${ss}`
+    }
+    const ms = Math.floor((a - Math.floor(a)) * 1000)
+    const ssp = sec.toString().padStart(2, '0')
+    const msp = ms.toString().padStart(3, '0')
+    return `${sign}${m}:${ssp}.${msp}`
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
