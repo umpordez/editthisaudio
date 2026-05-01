@@ -5,8 +5,16 @@
     "type": "module",
     "main": "editthisaudio.mjs",
     "bin": {
-        "editthisaudio": "./editthisaudio.mjs"
+        "editthisaudio": "editthisaudio.mjs"
     },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/umpordez/editthisaudio.git"
+    },
+    "bugs": {
+        "url": "https://github.com/umpordez/editthisaudio/issues"
+    },
+    "homepage": "https://github.com/umpordez/editthisaudio#readme",
     "files": [
         "dist",
         "lib",
