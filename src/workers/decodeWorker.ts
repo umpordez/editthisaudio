@@ -20,6 +20,14 @@ type Resp =
 
 self.onmessage = async (e: MessageEvent<Req>) => {
     const { arrayBuffer, sampleRate, mono } = e.data
+
+    // Chrome has no OfflineAudioContext in a worker. The page decodes then.
+    if (typeof OfflineAudioContext === 'undefined') {
+        const resp: Resp = { ok: false, error: 'WORKER_UNAVAILABLE' }
+        ;(self as any).postMessage(resp)
+        return
+    }
+
     try {
         // OfflineAudioContext args don't matter for decodeAudioData — we
         // never render. The sampleRate, however, IS the rate the file gets
