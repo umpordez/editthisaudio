@@ -1,5 +1,3 @@
-/* Palette + tokens borrowed from ~/dev/umpordez.com/app:
-   hacker green on near-black, cyan/magenta accents, Fira Code mono. */
 :root {
     --bg-0: #0D0D0D;
     --bg-1: #131313;
@@ -53,7 +51,6 @@ body {
     font-size: 13px;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
-    /* faint hacker grid */
     background-image:
         linear-gradient(rgba(2, 224, 39, 0.025) 1px, transparent 1px),
         linear-gradient(90deg, rgba(2, 224, 39, 0.025) 1px, transparent 1px);
@@ -79,7 +76,6 @@ button { font-family: inherit; cursor: pointer; }
     height: 100vh;
 }
 
-/* ─── Topbar ─────────────────────────────────────────────────────────── */
 .topbar {
     display: flex;
     align-items: center;
@@ -147,7 +143,6 @@ button { font-family: inherit; cursor: pointer; }
     align-items: center;
 }
 
-/* ─── Buttons ────────────────────────────────────────────────────────── */
 .btn, .btn-primary, .btn-ghost {
     display: inline-flex;
     align-items: center;
@@ -292,7 +287,6 @@ button { font-family: inherit; cursor: pointer; }
     margin: 0 2px;
 }
 
-/* ─── Toolbar ────────────────────────────────────────────────────────── */
 .toolbar {
     display: flex;
     align-items: center;
@@ -352,7 +346,6 @@ button { font-family: inherit; cursor: pointer; }
     box-shadow: 0 0 0 3px rgba(2, 224, 39, 0.2);
 }
 
-/* ─── Stage / Waveform ──────────────────────────────────────────────── */
 .stage {
     position: relative;
     background: var(--bg-0);
@@ -416,7 +409,6 @@ button { font-family: inherit; cursor: pointer; }
 }
 .waveform-status .dim { color: var(--text-mute); }
 
-/* ─── Statusbar ──────────────────────────────────────────────────────── */
 .statusbar {
     padding: 6px 16px;
     background: var(--bg-1);
@@ -427,7 +419,6 @@ button { font-family: inherit; cursor: pointer; }
 }
 .statusbar .dim { color: var(--text-mute); }
 
-/* ─── Loading overlay ────────────────────────────────────────────────── */
 .loading-overlay {
     position: fixed;
     inset: 0;
@@ -512,7 +503,6 @@ button { font-family: inherit; cursor: pointer; }
     font-variant-numeric: tabular-nums;
 }
 
-/* ─── Modal ──────────────────────────────────────────────────────────── */
 .modal-backdrop {
     position: fixed;
     inset: 0;

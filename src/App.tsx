@@ -17,7 +17,7 @@ import {
 type Selection = [number, number] | null
 type AudioFormat = 'mp3' | 'wav' | 'other'
 
-const DEFAULT_FADE = 1.5 // seconds
+const DEFAULT_FADE = 1.5
 const FSA_SUPPORTED = typeof window !== 'undefined' && 'showOpenFilePicker' in window
 
 function detectFormat(file: File): AudioFormat {
@@ -29,9 +29,6 @@ function detectFormat(file: File): AudioFormat {
 
 type Attempt = { opts: any; label: string }
 
-// Pick a fallback chain based on file size. Decoded PCM grows ~10× from a
-// 128 kbps MP3, so big files have to start at lower SR or they OOM before
-// they finish. For audiobook speech, mono 16 kHz is indistinguishable.
 function pickAttempts(sizeMb: number): Attempt[] {
     if (sizeMb > 100) {
         return [
@@ -70,9 +67,6 @@ function pickAttempts(sizeMb: number): Attempt[] {
     return [{ opts: {}, label: 'full quality' }]
 }
 
-// Decode a file, either with the size-based fallback chain (forceOpts=null)
-// or pinned to specific opts (used when concatenating onto an existing
-// buffer: the new clip MUST match SR/channels).
 async function decodeFileSmart(
     f: File,
     forceOpts: any | null,
@@ -106,15 +100,10 @@ async function decodeFileSmart(
     throw lastErr || new Error('Could not decode this file')
 }
 
-// Cap total undo memory. A 5h mono 16k buffer is ~1.15 GB; even one snapshot
-// would push peak memory past Chrome's typed-array limit during the next
-// edit. Keep undo "best effort": small files get rich history, huge files
-// get little or none, but never OOM.
 const HISTORY_BUDGET_BYTES = 250 * 1024 * 1024
 const bufferBytes = (b: AudioBuffer) =>
     b.numberOfChannels * b.length * 4
 
-// MP3 bitrate from file size and duration, snapped to a standard CBR rate.
 function estimateMp3Bitrate(fileBytes: number, durationSec: number): number {
   if (durationSec <= 0) return 192
   const kbps = (fileBytes * 8) / durationSec / 1000
@@ -153,8 +142,6 @@ export default function App() {
   } | null>(null)
   const [modal, setModal] = useState<ModalState | null>(null)
 
-  // Promise-returning replacements for alert/confirm/prompt: render the
-  // ModalState and resolve when the user picks an action.
   const showAlert = useCallback(
       (
           title: string,
@@ -225,7 +212,6 @@ export default function App() {
     const span = Math.max(0.001, selection[1] - selection[0])
     setZoomClamped((w * 0.9) / span)
   }
-  // Slider uses log scale so the wide range is usable.
   const sliderToZoom = (s: number) => MIN_Z * Math.pow(MAX_Z / MIN_Z, s / 100)
   const zoomToSlider = (z: number) => (100 * Math.log(z / MIN_Z)) / Math.log(MAX_Z / MIN_Z)
 
@@ -237,7 +223,6 @@ export default function App() {
               if (snapSize <= HISTORY_BUDGET_BYTES) {
                   setHistory((h) => {
                       const merged = [...h, snap]
-                      // Drop oldest entries until total fits in the budget.
                       let total = 0
                       let cutoff = 0
                       for (let i = merged.length - 1; i >= 0; i--) {
@@ -250,8 +235,6 @@ export default function App() {
                       return merged.slice(cutoff)
                   })
               } else {
-                  // Buffer alone exceeds budget: clear history rather than
-                  // ever holding two copies.
                   setHistory([])
               }
           }
@@ -283,9 +266,7 @@ export default function App() {
 
   const stopSource = useCallback(() => {
     if (sourceRef.current) {
-      try {
-        sourceRef.current.stop()
-      } catch { /* ignore */ }
+      sourceRef.current.stop()
       sourceRef.current.disconnect()
       sourceRef.current = null
     }
@@ -298,7 +279,6 @@ export default function App() {
     setIsPlaying(false)
   }, [stopSource])
 
-  // Start (or restart) playback at a given offset. Used by both Play and Seek-while-playing.
   const startAt = useCallback(
     (offset: number) => {
       if (!buffer) return
@@ -341,7 +321,6 @@ export default function App() {
     startAt(playhead)
   }, [buffer, playhead, startAt])
 
-  // Seek: move playhead and, if currently playing, restart the source at the new position.
   const seek = useCallback(
     (t: number) => {
       setPlayhead(t)
@@ -350,7 +329,6 @@ export default function App() {
     [isPlaying, buffer, startAt],
   )
 
-  // Pause-toggle on space.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement)?.tagName
@@ -408,11 +386,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, buffer, selection, clipboard, history, future, playhead])
 
-  // Load one or more files. Multi-file loads decode each in pick order and
-  // concatenate them. The first file's SR/channels become the "session"
-  // settings: the rest are pinned to that during decode so the splice math
-  // works out. Multi-file loads don't keep the FSA handle (saving back in
-  // place to a single original file would surprise the user).
   async function loadFromFiles(
       files: File[],
       handle: FileSystemFileHandle | null,
@@ -489,8 +462,6 @@ export default function App() {
       }
   }
 
-  // When served by the jeta CLI with a file argument, the server exposes
-  // /preset.json. Pick it up on first mount and load the file.
   const presetTried = useRef(false)
   useEffect(() => {
       if (presetTried.current) return
@@ -510,8 +481,8 @@ export default function App() {
                   { type: blob.type },
               )
               await loadFromFiles([file], null)
-          } catch {
-              // No preset, no problem.
+          } catch (err) {
+              console.error('[preset] could not load', err)
           }
       })()
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -558,7 +529,6 @@ export default function App() {
       e.target.value = ''
   }
 
-  // Ensure we have readwrite permission on the handle (browsers may prompt once).
   async function ensureWritePermission(handle: FileSystemFileHandle): Promise<boolean> {
     const h = handle as any
     if (!h.queryPermission) return true
@@ -566,18 +536,6 @@ export default function App() {
     return (await h.requestPermission({ mode: 'readwrite' })) === 'granted'
   }
 
-  // Overwrite the original file in place when possible. Otherwise fall back
-  // to a local download using the same name and (where possible) the same
-  // format and bitrate as the original. Unsupported source formats
-  // (m4a/ogg/flac/…) can't be re-encoded in the browser, so for those we
-  // transcode to MP3 and keep the original basename.
-  //
-  // Important: requestPermission() and createWritable() both consume the
-  // browser's transient user-activation token. That token only survives
-  // for a few seconds after the click, long enough that we MUST acquire
-  // it before the heavy encoding step (MP3 of a multi-hour audiobook can
-  // take 30+ seconds). So the order is: permission → writable → encode →
-  // write → close. If encoding fails, abort the writable.
   async function saveOverwrite() {
       if (!buffer || exporting) return
 
@@ -585,10 +543,6 @@ export default function App() {
           fileHandle &&
           (originalFormat === 'mp3' || originalFormat === 'wav')
 
-      // Decide ahead of time whether we'll save in place or download. The
-      // download path needs a filename: prompt the user for it BEFORE we
-      // start encoding (the modal also keeps its own activation context,
-      // and we won't be holding any FSA token here either way).
       let writable: any = null
       let outName = ''
       let outFormat: 'mp3' | 'wav' = 'mp3'
@@ -617,8 +571,6 @@ export default function App() {
           outName = originalName || `${filename}.${originalFormat}`
           outFormat = originalFormat as 'mp3' | 'wav'
       } else {
-          // Download path: ask the user what to call it. Default to a
-          // sensible name based on whatever we know about the input.
           const guessExt =
               originalFormat === 'wav' ? 'wav' : 'mp3'
           const defaultName = `${filename || 'untitled'}.${guessExt}`
@@ -665,7 +617,9 @@ export default function App() {
           if (writable) {
               try {
                   await writable.abort()
-              } catch { /* ignore */ }
+              } catch (abortErr) {
+                  console.error('[save] could not abort the write', abortErr)
+              }
           }
           await showAlert(
               'Save failed',
@@ -681,7 +635,6 @@ export default function App() {
     if (!buffer || exporting) return
     try {
       setExporting(format)
-      // Yield to let the spinner paint before the heavy synchronous work.
       await new Promise((r) => setTimeout(r, 16))
       if (format === 'mp3') {
         const blob = await bufferToMp3Blob(buffer, mp3Bitrate)
@@ -726,7 +679,6 @@ export default function App() {
 
   function paste() {
     if (!buffer || !clipboard) return
-    // If there is a selection, replace it; else insert at playhead.
     let target = buffer
     let at = playhead
     if (selection) {
@@ -751,9 +703,6 @@ export default function App() {
     setBufferWithUndo(applyFade(buffer, a, b, 'out'))
   }
 
-  // Move the current selection to a new position on the timeline. The audio
-  // outside the selection slides to fill the gap. Implemented as cut + paste:
-  // remove the selection, then insert the saved clip at the new start.
   function moveSelectionByOffset(offsetSec: number) {
       if (!buffer || !selection) return
       const [a, b] = selection
@@ -771,11 +720,6 @@ export default function App() {
       setPlayhead(newStart)
   }
 
-  // Insert one or more audio files at the current playhead. New files are
-  // decoded matched to the current buffer's SR/channels so insertBuffer
-  // doesn't splice mismatched-rate samples. With multi-select, files are
-  // appended sequentially at the playhead: first lands at the cursor,
-  // each subsequent one right after the previous.
   async function addAudio() {
       if (!buffer || exporting) return
       const files: File[] = []

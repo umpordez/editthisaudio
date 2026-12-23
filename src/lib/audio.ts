@@ -1,6 +1,3 @@
-// Audio processing utilities. All operations are pure: they take an AudioBuffer
-// and return a new one, so undo/redo can stack snapshots.
-
 let _ctx: AudioContext | null = null
 export function getCtx(): AudioContext {
   if (!_ctx) _ctx = new AudioContext()
@@ -8,21 +5,10 @@ export function getCtx(): AudioContext {
 }
 
 export type DecodeOptions = {
-    // Force a specific sample rate. The decoder resamples on the way in,
-    // which is how we cut memory for very long files (5-hour audiobook at
-    // 16 kHz mono fits in ~1 GB instead of ~6 GB at 48 kHz stereo).
     sampleRate?: number
-    // Average channels down to 1.
     mono?: boolean
 }
 
-// Decode an audio file. Picks the right backend per format:
-//   - MP3: streaming via mpg123 (real progress, chunked, lower peak memory)
-//   - everything else (m4a/mp4/aac/ogg/opus/flac/wav/webm): universal worker
-//     using OfflineAudioContext.decodeAudioData (the browser's native
-//     decoder). Progress is reported as 'reading' / 'decoding' stages.
-// Both workers do mono-mix and resampling on the way in, which is what
-// keeps memory in check on long files.
 export async function decodeFile(
     file: File,
     opts: DecodeOptions = {},
@@ -90,9 +76,6 @@ async function decodeMp3Streaming(
                     m.length,
                     m.sampleRate,
                 )
-                // Copy chunks one at a time and drop refs as we go so the
-                // GC can reclaim chunk memory while we're still copying,
-                // critical when the total decoded size is multi-GB.
                 for (let c = 0; c < m.numChannels; c++) {
                     const dst = out.getChannelData(c)
                     let pos = 0
@@ -271,7 +254,6 @@ export function applyFade(
     dst.set(src)
     for (let i = start; i < end; i++) {
       const t = (i - start) / span
-      // Equal-power-ish curve (smoothstep) feels nicer than linear.
       const eased = t * t * (3 - 2 * t)
       const gain = direction === 'in' ? eased : 1 - eased
       dst[i] = src[i] * gain
@@ -280,15 +262,12 @@ export function applyFade(
   return out
 }
 
-// Encode AudioBuffer to MP3 Blob. Uses lamejs (pure JS LAME port).
-// kbps: 64 / 96 / 128 / 192 / 256 / 320. lamejs supports up to 2 channels.
 export async function bufferToMp3Blob(buf: AudioBuffer, kbps = 192): Promise<Blob> {
   const { Mp3Encoder } = await import('@breezystack/lamejs')
   const numCh = Math.min(2, buf.numberOfChannels)
   const sr = buf.sampleRate
   const enc = new Mp3Encoder(numCh, sr, kbps)
 
-  // lamejs wants 16-bit PCM Int16Arrays.
   const left = floatTo16(buf.getChannelData(0))
   const right = numCh > 1 ? floatTo16(buf.getChannelData(1)) : undefined
 
@@ -315,7 +294,6 @@ function floatTo16(input: Float32Array): Int16Array {
   return out
 }
 
-// Encode AudioBuffer to a 16-bit PCM WAV Blob.
 export function bufferToWavBlob(buf: AudioBuffer): Blob {
   const numCh = buf.numberOfChannels
   const sr = buf.sampleRate
@@ -334,8 +312,8 @@ export function bufferToWavBlob(buf: AudioBuffer): Blob {
   view.setUint32(4, totalSize - 8, true)
   writeStr(8, 'WAVE')
   writeStr(12, 'fmt ')
-  view.setUint32(16, 16, true) // PCM chunk size
-  view.setUint16(20, 1, true) // PCM format
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
   view.setUint16(22, numCh, true)
   view.setUint32(24, sr, true)
   view.setUint32(28, sr * numCh * bytesPerSample, true)
@@ -344,7 +322,6 @@ export function bufferToWavBlob(buf: AudioBuffer): Blob {
   writeStr(36, 'data')
   view.setUint32(40, dataSize, true)
 
-  // Interleave channels.
   const channels: Float32Array[] = []
   for (let c = 0; c < numCh; c++) channels.push(buf.getChannelData(c))
   let offset = 44
@@ -358,8 +335,6 @@ export function bufferToWavBlob(buf: AudioBuffer): Blob {
   return new Blob([ab], { type: 'audio/wav' })
 }
 
-// Pre-compute peak data for fast waveform drawing at any zoom.
-// Returns an array per channel of {min, max} pairs, one per "bucket" of `samplesPerBucket` samples.
 export type Peaks = { min: Float32Array; max: Float32Array }[]
 
 export function computePeaks(buf: AudioBuffer, buckets: number): Peaks {

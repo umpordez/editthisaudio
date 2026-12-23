@@ -38,7 +38,6 @@ export function Modal({ state }: { state: ModalState }) {
 
     useEffect(() => {
         if (state.type === 'prompt') {
-            // Defer to next frame so the input is mounted before focus.
             requestAnimationFrame(() => {
                 inputRef.current?.focus()
                 inputRef.current?.select()

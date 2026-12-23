@@ -7,16 +7,12 @@ type Props = {
   onSelectionChange: (sel: [number, number] | null) => void
   playhead: number
   onPlayheadChange: (t: number) => void
-  zoom: number // pixels per second
+  zoom: number
   onZoomChange: (z: number) => void
-  // Called when user finishes dragging the selection to a new spot.
-  // offsetSec is positive (rightward) or negative (leftward).
   onSelectionMove?: (offsetSec: number) => void
 }
 
 const RULER_HEIGHT = 28
-// Min zoom is intentionally tiny so a multi-hour file can fit on one screen.
-// 0.01 px/s = ~3.6 px per minute; a 10-hour clip fits in ~360 px.
 const MIN_ZOOM = 0.01
 const MAX_ZOOM = 200000
 
@@ -37,9 +33,6 @@ export function Waveform({
   const [drag, setDrag] = useState<null | { startX: number; startSec: number }>(
       null,
   )
-  // When the user grabs an existing selection and drags it, this holds the
-  // running offset (in seconds). On mouse-up we call onSelectionMove and let
-  // the parent perform the actual cut+paste.
   const [moveDrag, setMoveDrag] = useState<null | {
       startSec: number
       offset: number
@@ -48,7 +41,6 @@ export function Waveform({
   const duration = buffer?.duration ?? 0
   const totalWidth = Math.max(size.w, Math.ceil(duration * zoom))
 
-  // Resize observer
   useEffect(() => {
     if (!wrapRef.current) return
     const el = wrapRef.current
@@ -60,16 +52,12 @@ export function Waveform({
     return () => ro.disconnect()
   }, [])
 
-  // Recompute peaks whenever buffer changes. Use a high bucket count so the
-  // waveform stays sharp even at deep zoom; we fall back to per-sample drawing
-  // for the deepest zoom levels.
   const peaks = useMemo<Peaks | null>(() => {
     if (!buffer) return null
     const buckets = Math.min(400000, Math.max(2000, Math.floor(buffer.length / 8)))
     return computePeaks(buffer, buckets)
   }, [buffer])
 
-  // Draw
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -81,24 +69,18 @@ export function Waveform({
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    // background
     ctx.fillStyle = '#0d0f14'
     ctx.fillRect(0, 0, size.w, size.h)
 
-    // ruler
     drawRuler(ctx, size.w, scrollX, zoom, duration)
 
-    // waveform
     const wfTop = RULER_HEIGHT
     const wfHeight = size.h - RULER_HEIGHT
     if (peaks && buffer) drawWaveform(ctx, peaks, buffer, scrollX, size.w, wfTop, wfHeight, zoom)
 
-    // selection
     if (selection && buffer) {
       const x0 = selection[0] * zoom - scrollX
       const x1 = selection[1] * zoom - scrollX
-      // While move-dragging, render the original spot as a faded ghost and
-      // draw the destination at the new offset with full color.
       const isMoving = !!moveDrag && moveDrag.offset !== 0
       ctx.fillStyle = isMoving
         ? 'rgba(255, 0, 193, 0.07)'
@@ -136,7 +118,6 @@ export function Waveform({
       }
     }
 
-    // playhead
     const phx = playhead * zoom - scrollX
     if (phx >= 0 && phx <= size.w) {
       ctx.strokeStyle = '#00FFF9'
@@ -145,7 +126,6 @@ export function Waveform({
       ctx.moveTo(phx + 0.5, 0)
       ctx.lineTo(phx + 0.5, size.h)
       ctx.stroke()
-      // playhead head
       ctx.fillStyle = '#00FFF9'
       ctx.beginPath()
       ctx.moveTo(phx, 0)
@@ -157,7 +137,6 @@ export function Waveform({
     }
   }, [size, peaks, buffer, scrollX, zoom, selection, playhead, duration, moveDrag])
 
-  // Mouse interaction
   function clientToSec(e: React.MouseEvent) {
     const rect = canvasRef.current!.getBoundingClientRect()
     const x = e.clientX - rect.left + scrollX
@@ -166,8 +145,6 @@ export function Waveform({
 
   function isInsideSelection(sec: number): boolean {
       if (!selection) return false
-      // Don't treat single-pixel-wide hits as "inside": without this the
-      // edges of the selection get hijacked by move-drag instead of resize.
       const margin = 4 / zoom
       return sec > selection[0] + margin && sec < selection[1] - margin
   }
@@ -176,14 +153,12 @@ export function Waveform({
       if (!buffer) return
       const sec = clientToSec(e)
 
-      // Grab-and-drag the selection if the click lands inside its body.
       if (selection && !e.shiftKey && isInsideSelection(sec)) {
           setMoveDrag({ startSec: sec, offset: 0 })
           return
       }
 
       if (e.shiftKey && selection) {
-          // extend selection from nearest edge
           const [a, b] = selection
           const distA = Math.abs(sec - a)
           const distB = Math.abs(sec - b)
@@ -203,7 +178,6 @@ export function Waveform({
       if (moveDrag) {
           const sec = clientToSec(e)
           let offset = sec - moveDrag.startSec
-          // Clamp so the moved selection stays in [0, duration].
           if (selection) {
               const minOff = -selection[0]
               const maxOff = duration - selection[1]
@@ -214,8 +188,6 @@ export function Waveform({
       }
 
       if (!drag) {
-          // Just hovering: update cursor based on whether we're over a
-          // selection body.
           const canvas = canvasRef.current
           if (canvas) {
               const sec = clientToSec(e)
@@ -241,14 +213,11 @@ export function Waveform({
       setDrag(null)
   }
 
-  // Native wheel listener with passive:false so preventDefault() actually
-  // suppresses the browser's ⌘+wheel page-zoom and vertical page scroll.
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const handler = (e: WheelEvent) => {
       if (!buffer) return
-      // We always want to handle the event ourselves over the waveform.
       e.preventDefault()
       const rect = canvas.getBoundingClientRect()
       const mouseX = e.clientX - rect.left
@@ -260,7 +229,6 @@ export function Waveform({
         const newScroll = secAtMouse * newZoom - mouseX
         setScrollX(Math.max(0, Math.min(Math.max(0, duration * newZoom - size.w), newScroll)))
       } else {
-        // Horizontal scroll: prefer deltaX (trackpad) and fall back to deltaY (vertical wheel).
         const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
         const newScroll = scrollX + delta
         setScrollX(Math.max(0, Math.min(Math.max(0, totalWidth - size.w), newScroll)))
@@ -270,8 +238,6 @@ export function Waveform({
     return () => canvas.removeEventListener('wheel', handler)
   }, [buffer, zoom, scrollX, size.w, totalWidth, duration, onZoomChange])
 
-  // Keep playhead in view. setScrollX from inside the effect is intentional:
-  // it's a viewport adjustment driven by playhead movement during playback.
   /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
   useEffect(() => {
     if (!buffer) return
@@ -334,7 +300,6 @@ function drawRuler(
   ctx.lineTo(width, RULER_HEIGHT - 0.5)
   ctx.stroke()
 
-  // Pick a tick interval that yields ~80px between major ticks
   const target = 80
   const candidates = [
     0.00002, 0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025,
@@ -357,7 +322,6 @@ function drawRuler(
   const startSec = scrollX / zoom
   const endSec = (scrollX + width) / zoom
 
-  // minor ticks
   ctx.beginPath()
   const firstMinor = Math.floor(startSec / minor) * minor
   for (let t = firstMinor; t <= endSec; t += minor) {
@@ -367,7 +331,6 @@ function drawRuler(
   }
   ctx.stroke()
 
-  // major ticks + labels
   ctx.strokeStyle = '#5b6276'
   ctx.beginPath()
   const firstMajor = Math.floor(startSec / interval) * interval
@@ -399,7 +362,6 @@ function drawWaveform(
   const bucketCount = peaks[0].min.length
   const secPerBucket = totalSec / bucketCount
   const samplesPerPixel = buffer.sampleRate / zoom
-  // When zoomed past ~2 samples/pixel, draw the actual sample line for sample-level accuracy.
   const sampleMode = samplesPerPixel < 2
 
   for (let c = 0; c < channels; c++) {
@@ -421,7 +383,6 @@ function drawWaveform(
     ctx.stroke()
 
     if (sampleMode) {
-      // Draw individual samples as a connected polyline. Useful at extreme zoom.
       const data = buffer.getChannelData(c)
       const sr = buffer.sampleRate
       const startSec = scrollX / zoom
@@ -445,7 +406,6 @@ function drawWaveform(
       }
       ctx.stroke()
 
-      // dots at samples when each sample takes more than ~6px
       if (zoom / sr > 6) {
         ctx.fillStyle = '#9bff8a'
         for (let i = i0; i <= i1; i++) {
@@ -459,9 +419,6 @@ function drawWaveform(
       continue
     }
 
-    // Peak mode (default). Draw each pixel column as a 1px-wide rect from
-    // peak-max to peak-min: fast, accurate, and it doesn't suffer from the
-    // path self-intersection artifact that zig-zag fills create.
     ctx.fillStyle = '#02e027'
     for (let x = 0; x < width; x++) {
       const sec = (x + scrollX) / zoom
@@ -477,12 +434,9 @@ function drawWaveform(
       }
       const yHi = yMid - hi * amp
       const yLo = yMid - lo * amp
-      // Always at least 1px tall so silent passages still show as a thin line.
       ctx.fillRect(x, yHi, 1, Math.max(1, yLo - yHi))
     }
 
-    // Brighter top/bottom edge highlights, drawn as separate strokes so
-    // they don't cross through the body.
     ctx.strokeStyle = '#5fff7a'
     ctx.lineWidth = 1
     ctx.beginPath()
