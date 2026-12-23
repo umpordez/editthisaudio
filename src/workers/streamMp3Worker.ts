@@ -1,6 +1,6 @@
 // Streaming MP3 decoder. Reads the file in 64KB chunks, decodes each through
 // mpg123 (WASM), and immediately applies mono-mix + linear resampling on each
-// decoded chunk. Resampled chunks land in a per-channel list — we never
+// decoded chunk. Resampled chunks land in a per-channel list: we never
 // allocate a single contiguous "native rate" buffer, which is what lets long
 // files (multi-hour audiobooks) survive without OOM. The main thread copies
 // the chunks into an AudioBuffer at the end, releasing chunk refs as it goes.
@@ -77,7 +77,7 @@ self.onmessage = async (e: MessageEvent<Req>) => {
                 }
 
                 // 2) Resample (linear). Per-chunk independence costs us
-                // sub-sample accuracy at boundaries — inaudible for speech.
+                // sub-sample accuracy at boundaries, inaudible for speech.
                 if (nativeSR === outSR) {
                     for (let c = 0; c < outChannelCount; c++) {
                         perChannel[c].push(working[c])
@@ -117,7 +117,7 @@ self.onmessage = async (e: MessageEvent<Req>) => {
         decoder.free()
 
         if (totalOutSamples === 0) {
-            throw new Error('No audio decoded — file may be invalid')
+            throw new Error('No audio decoded: the file may be invalid')
         }
 
         // Build the transfer list: every chunk's underlying ArrayBuffer.

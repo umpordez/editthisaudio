@@ -6,21 +6,16 @@ please, just edit this audio.
 npx editthisaudio
 ```
 
----
+You downloaded a podcast, a voice memo or an audiobook and you just
+want to chop a chunk out of the middle, add a fade and save it back.
+Audacity is too much, the online editors upload your file to who knows
+where, and the system trim tools never quite do it.
 
-## Why?
-
-You downloaded a podcast / voice memo / audiobook and you just want to:
-
-- chop a chunk out of the middle
-- add a fade in / fade out
-- save it back
-
-Audacity is overkill, online editors upload your file to god-knows-where,
-and the system trim tools never quite do what you want.
-
-So I built a tiny audio editor that runs locally in your browser. Open
-a file (or two, or twelve), edit, save. No upload. No account. No nothing.
+So I built a tiny audio editor that runs in your browser. Open a file
+(or two, or twelve), edit, save. It starts a small local server, and
+all the audio work happens in the browser: the file never leaves your
+computer. No account, no `ffmpeg`, nothing to install but Node 18 or
+newer.
 
 ## Run it
 
@@ -30,28 +25,23 @@ npx editthisaudio my-podcast.mp3    # open with a file pre-loaded
 npx editthisaudio --port 5000       # custom server port
 npx editthisaudio --ui-port 8080    # different port for the UI
 npx editthisaudio --no-open         # don't auto-open the browser
-npx editthisaudio --help
 ```
-
-`editthisaudio` spins up a tiny local server, serves the editor as a static
-SPA, and opens your browser. All decoding / processing / encoding happens
-**client-side** — your files never leave the machine.
 
 ## What it does
 
-- Open one or many audio files (multi-select concatenates them on a
-  single timeline)
-- Cut / copy / paste / delete (`⌘X` / `⌘C` / `⌘V` / `Del`)
-- Drag a selection around the timeline to **move** that audio
-- **Add audio** at the cursor (multi-select supported)
-- **Fade in / fade out** with a smoothstep curve, on the selection or
-  the first/last 1.5 s
-- **Save** — overwrites the original file in place when the browser
-  supports it (Chromium-based), otherwise prompts for a filename and
-  downloads
-- Export as **MP3** (96 / 128 / 192 / 256 / 320 kbps) or **WAV**
-- Multi-hour audiobook MP3s work — streaming WASM decode + automatic
-  mono / lower-sample-rate fallback so a 5 h file doesn't OOM your tab
+- Opens one or many files. Many at once are joined on one timeline.
+- Cut, copy, paste, delete. Drag a selection to move that audio.
+- Adds audio at the cursor.
+- Fade in and fade out, on the selection or on the first or last 1.5 s.
+- Saves over the original file in Chrome, Edge and the other Chromium
+  browsers. Firefox and Safari ask for a name and download.
+- Exports MP3 (96, 128, 192, 256 or 320 kbps) or WAV (16-bit).
+- Multi-hour audiobook MP3s work: it decodes as a stream and drops to
+  mono or a lower sample rate so a 5 h file doesn't kill your tab.
+
+It opens `mp3`, `m4a`, `mp4`, `aac`, `wav`, `ogg`, `flac`, `opus` and
+`webm`, or anything else your browser decodes. You need Chromium 110,
+Firefox 115 or Safari 17.4, or newer.
 
 ## Keyboard
 
@@ -69,56 +59,15 @@ SPA, and opens your browser. All decoding / processing / encoding happens
 | `⌘Z / ⌘⇧Z` | Undo / Redo |
 | `⌘scroll` | Zoom around the cursor |
 
-## Supported formats
-
-In: `mp3`, `m4a`, `mp4`, `aac`, `wav`, `ogg`, `flac`, `opus`, `webm`
-(anything the browser's native decoder accepts, plus our streaming MP3
-decoder).
-
-Out: `mp3` (lamejs), `wav` (16-bit PCM).
-
-## Requirements
-
-Nothing exotic — **no `ffmpeg`, no Python, no native bindings, no system
-libraries**. All audio work happens in the browser.
-
-You only need:
-
-| What | Version | For |
-|---|---|---|
-| **Node.js** | ≥ 18 | the `editthisaudio` CLI server |
-| **A modern browser** | Chromium 110+ / Firefox 115+ / Safari 17.4+ | the editor itself (uses `OfflineAudioContext` in workers, resizable `ArrayBuffer`, web workers, file APIs) |
-
-For **save-in-place** (overwriting the file you opened directly on disk),
-you need a Chromium-based browser — that's the only family with the File
-System Access API. Firefox and Safari fall back to a download via the
-modal "Save as" prompt.
-
-## What's under the hood
-
-| Job | Implementation | Where it runs |
-|---|---|---|
-| MP3 decode (streaming) | [`mpg123-decoder`](https://www.npmjs.com/package/mpg123-decoder) (WASM) | browser, web worker |
-| MP3 encode | [`@breezystack/lamejs`](https://www.npmjs.com/package/@breezystack/lamejs) (pure JS) | browser, main thread |
-| Decode m4a / mp4 / aac / ogg / flac / opus / webm | `OfflineAudioContext.decodeAudioData()` | browser, web worker |
-| Slice / fade / paste / WAV encode | hand-written, Web Audio API | browser |
-| CLI server | `express` + `chalk` + `figlet` + `open` | Node |
-
-## Tech stack
-
-| Layer | Tech |
-|---|---|
-| UI | React 18 + TypeScript + Vite |
-| Audio | Web Audio API + Web Workers |
-| MP3 codec | mpg123 (decode) · LAME (encode) — both compiled / ported to JS |
-| Fonts | Inter, Fira Code |
-| CLI | Node + Express |
-
 ## Build from source
 
+React, TypeScript and Vite. MP3 is decoded by
+[`mpg123-decoder`](https://www.npmjs.com/package/mpg123-decoder) (WASM)
+and encoded by
+[`@breezystack/lamejs`](https://www.npmjs.com/package/@breezystack/lamejs);
+the rest is the Web Audio API. The command is Node and Express.
+
 ```bash
-git clone <this-repo>
-cd editthisaudio
 npm install
 npm run dev      # vite dev server with HMR (no CLI involved)
 npm run build    # build dist/ for production / npx
@@ -127,10 +76,6 @@ npm start        # run the CLI against the built dist/
 
 ## License
 
-MIT — do whatever you want with it.
-
----
-
-*go on, just edit that audio.* ✌️
+MIT. Do whatever you want with it.
 
 [youtube.com/ligeiro](https://youtube.com/ligeiro)

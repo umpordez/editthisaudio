@@ -91,7 +91,7 @@ async function decodeMp3Streaming(
                     m.sampleRate,
                 )
                 // Copy chunks one at a time and drop refs as we go so the
-                // GC can reclaim chunk memory while we're still copying —
+                // GC can reclaim chunk memory while we're still copying,
                 // critical when the total decoded size is multi-GB.
                 for (let c = 0; c < m.numChannels; c++) {
                     const dst = out.getChannelData(c)

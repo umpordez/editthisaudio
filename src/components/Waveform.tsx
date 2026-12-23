@@ -166,7 +166,7 @@ export function Waveform({
 
   function isInsideSelection(sec: number): boolean {
       if (!selection) return false
-      // Don't treat single-pixel-wide hits as "inside" — without this the
+      // Don't treat single-pixel-wide hits as "inside": without this the
       // edges of the selection get hijacked by move-drag instead of resize.
       const margin = 4 / zoom
       return sec > selection[0] + margin && sec < selection[1] - margin
@@ -214,7 +214,7 @@ export function Waveform({
       }
 
       if (!drag) {
-          // Just hovering — update cursor based on whether we're over a
+          // Just hovering: update cursor based on whether we're over a
           // selection body.
           const canvas = canvasRef.current
           if (canvas) {
@@ -270,8 +270,8 @@ export function Waveform({
     return () => canvas.removeEventListener('wheel', handler)
   }, [buffer, zoom, scrollX, size.w, totalWidth, duration, onZoomChange])
 
-  // Keep playhead in view. setScrollX from inside the effect is intentional
-  // — it's a viewport adjustment driven by playhead movement during playback.
+  // Keep playhead in view. setScrollX from inside the effect is intentional:
+  // it's a viewport adjustment driven by playhead movement during playback.
   /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
   useEffect(() => {
     if (!buffer) return
@@ -460,7 +460,7 @@ function drawWaveform(
     }
 
     // Peak mode (default). Draw each pixel column as a 1px-wide rect from
-    // peak-max to peak-min — fast, accurate, and doesn't suffer from the
+    // peak-max to peak-min: fast, accurate, and it doesn't suffer from the
     // path self-intersection artifact that zig-zag fills create.
     ctx.fillStyle = '#02e027'
     for (let x = 0; x < width; x++) {
@@ -481,7 +481,7 @@ function drawWaveform(
       ctx.fillRect(x, yHi, 1, Math.max(1, yLo - yHi))
     }
 
-    // Brighter top/bottom edge highlights — drawn as separate strokes so
+    // Brighter top/bottom edge highlights, drawn as separate strokes so
     // they don't cross through the body.
     ctx.strokeStyle = '#5fff7a'
     ctx.lineWidth = 1

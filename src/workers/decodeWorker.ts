@@ -1,5 +1,5 @@
 // Decodes an audio file off the main thread using OfflineAudioContext.
-// Returns plain Float32Array channels — AudioBuffer isn't structured-cloneable,
+// Returns plain Float32Array channels: AudioBuffer isn't structured-cloneable,
 // so we copy the data and transfer the underlying ArrayBuffers back.
 
 type Req = {
@@ -29,7 +29,7 @@ self.onmessage = async (e: MessageEvent<Req>) => {
     }
 
     try {
-        // OfflineAudioContext args don't matter for decodeAudioData — we
+        // OfflineAudioContext args don't matter for decodeAudioData: we
         // never render. The sampleRate, however, IS the rate the file gets
         // resampled to on decode, which is how we cut memory for big files.
         const ctx = new OfflineAudioContext({

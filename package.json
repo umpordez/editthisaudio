@@ -1,7 +1,7 @@
 {
     "name": "editthisaudio",
     "version": "0.1.1",
-    "description": "please, just edit this audio — a tiny in-browser audio editor (cut, fade, paste, save). Runs locally over npx.",
+    "description": "please, just edit this audio: a tiny in-browser audio editor (cut, fade, paste, save). Runs locally over npx.",
     "type": "module",
     "main": "editthisaudio.mjs",
     "bin": {

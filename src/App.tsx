@@ -72,7 +72,7 @@ function pickAttempts(sizeMb: number): Attempt[] {
 
 // Decode a file, either with the size-based fallback chain (forceOpts=null)
 // or pinned to specific opts (used when concatenating onto an existing
-// buffer — the new clip MUST match SR/channels).
+// buffer: the new clip MUST match SR/channels).
 async function decodeFileSmart(
     f: File,
     forceOpts: any | null,
@@ -108,7 +108,7 @@ async function decodeFileSmart(
 
 // Cap total undo memory. A 5h mono 16k buffer is ~1.15 GB; even one snapshot
 // would push peak memory past Chrome's typed-array limit during the next
-// edit. Keep undo "best effort" — small files get rich history, huge files
+// edit. Keep undo "best effort": small files get rich history, huge files
 // get little or none, but never OOM.
 const HISTORY_BUDGET_BYTES = 250 * 1024 * 1024
 const bufferBytes = (b: AudioBuffer) =>
@@ -153,7 +153,7 @@ export default function App() {
   } | null>(null)
   const [modal, setModal] = useState<ModalState | null>(null)
 
-  // Promise-returning replacements for alert/confirm/prompt — render the
+  // Promise-returning replacements for alert/confirm/prompt: render the
   // ModalState and resolve when the user picks an action.
   const showAlert = useCallback(
       (
@@ -250,7 +250,7 @@ export default function App() {
                       return merged.slice(cutoff)
                   })
               } else {
-                  // Buffer alone exceeds budget — clear history rather than
+                  // Buffer alone exceeds budget: clear history rather than
                   // ever holding two copies.
                   setHistory([])
               }
@@ -410,7 +410,7 @@ export default function App() {
 
   // Load one or more files. Multi-file loads decode each in pick order and
   // concatenate them. The first file's SR/channels become the "session"
-  // settings — the rest are pinned to that during decode so the splice math
+  // settings: the rest are pinned to that during decode so the splice math
   // works out. Multi-file loads don't keep the FSA handle (saving back in
   // place to a single original file would surprise the user).
   async function loadFromFiles(
@@ -574,7 +574,7 @@ export default function App() {
   //
   // Important: requestPermission() and createWritable() both consume the
   // browser's transient user-activation token. That token only survives
-  // for a few seconds after the click — long enough that we MUST acquire
+  // for a few seconds after the click, long enough that we MUST acquire
   // it before the heavy encoding step (MP3 of a multi-hour audiobook can
   // take 30+ seconds). So the order is: permission → writable → encode →
   // write → close. If encoding fails, abort the writable.
@@ -586,7 +586,7 @@ export default function App() {
           (originalFormat === 'mp3' || originalFormat === 'wav')
 
       // Decide ahead of time whether we'll save in place or download. The
-      // download path needs a filename — prompt the user for it BEFORE we
+      // download path needs a filename: prompt the user for it BEFORE we
       // start encoding (the modal also keeps its own activation context,
       // and we won't be holding any FSA token here either way).
       let writable: any = null
@@ -617,7 +617,7 @@ export default function App() {
           outName = originalName || `${filename}.${originalFormat}`
           outFormat = originalFormat as 'mp3' | 'wav'
       } else {
-          // Download path — ask the user what to call it. Default to a
+          // Download path: ask the user what to call it. Default to a
           // sensible name based on whatever we know about the input.
           const guessExt =
               originalFormat === 'wav' ? 'wav' : 'mp3'
@@ -626,7 +626,7 @@ export default function App() {
               title: 'Save audio',
               message:
                   'No original file is linked (multi-file load or ' +
-                  'unsupported source format). Pick a filename — the ' +
+                  'unsupported source format). Pick a filename: the ' +
                   'extension determines the format.',
               defaultValue: defaultName,
               placeholder: 'mytrack.mp3',
@@ -774,7 +774,7 @@ export default function App() {
   // Insert one or more audio files at the current playhead. New files are
   // decoded matched to the current buffer's SR/channels so insertBuffer
   // doesn't splice mismatched-rate samples. With multi-select, files are
-  // appended sequentially at the playhead — first lands at the cursor,
+  // appended sequentially at the playhead: first lands at the cursor,
   // each subsequent one right after the previous.
   async function addAudio() {
       if (!buffer || exporting) return
@@ -885,10 +885,10 @@ export default function App() {
               !buffer
                 ? 'Load a file first'
                 : originalFormat === 'other'
-                  ? `Original format isn't re-encodable in the browser — will save as MP3 with the same name`
+                  ? `Original format isn't re-encodable in the browser, so it saves as MP3 with the same name`
                   : fileHandle
                     ? `Overwrite ${originalName} (${originalFormat?.toUpperCase()}${originalBitrate ? ` @ ${originalBitrate}kbps` : ''})`
-                    : `Download as ${originalName} — browser doesn't support in-place save`
+                    : `Download as ${originalName}: this browser doesn't support in-place save`
             }
           >
             <span className="kbd-icon">●</span>
